@@ -1,0 +1,30 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Departamento {
+  id          Int        @id @default(autoincrement())
+  nombre      String     @db.VarChar(100)
+  presupuesto Float
+  gastos      Float
+  empleados   Empleado[]
+
+  @@map("departamento")
+}
+
+model Empleado {
+  id             Int            @id @default(autoincrement())
+  nif            String         @unique @db.VarChar(9)
+  nombre         String         @db.VarChar(100)
+  apellido1      String         @db.VarChar(100)
+  apellido2      String?        @db.VarChar(100)
+  idDepartamento Int?           @map("id_departamento")
+  departamento   Departamento? @relation(fields: [idDepartamento], references: [id], onDelete: SetNull)
+
+  @@map("empleado")
+}

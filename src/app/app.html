@@ -1,0 +1,260 @@
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./" aria-label="Prisma Lab, inicio">
+      <span class="brand-mark"><lab-icon name="logo" /></span>
+      <span>Prisma<span class="brand-accent">Lab</span></span>
+    </a>
+    <div class="header-right">
+      <a class="pdf-link" href="documentos/Actividad%20Prisma%20Gestion%20Empleados.pdf" target="_blank" rel="noopener">
+        <lab-icon name="book" /> <span>Guía PDF</span> <lab-icon class="external" name="external" />
+      </a>
+      <button class="status" type="button" (click)="refreshStatus()"
+        [class.offline]="status() === 'offline'" [class.pending]="status() === 'checking'"
+        title="Comprobar conexión con PostgreSQL">
+        <span class="status-dot"></span>
+        {{ status() === 'connected' ? 'PostgreSQL conectado' : status() === 'checking' ? 'Conectando…' : 'PostgreSQL sin conexión' }}
+      </button>
+    </div>
+  </div>
+  <section class="header-banner" aria-labelledby="page-title">
+    <div class="intro-copy">
+      <div class="eyebrow"><span class="eyebrow-line"></span> LABORATORIO INTERACTIVO</div>
+      <h1 id="page-title">Gestión de empleados</h1>
+      <p>Practica Prisma ORM con consultas sobre una base de datos PostgreSQL.</p>
+    </div>
+    <div class="progress-card">
+      <div class="progress-icon"><lab-icon name="layers" /></div>
+      <div class="progress-content">
+        <div class="progress-label"><strong>Tu actividad</strong><span><b>{{ completed().length }}</b> / {{ exercises.length }}</span></div>
+        <progress [value]="completed().length" [max]="exercises.length" aria-label="Ejercicios con una ejecución completada"></progress>
+      </div>
+    </div>
+  </section>
+</header>
+
+<main class="page" aria-labelledby="page-title">
+  <div class="panel-tools" role="group" aria-label="Paneles laterales">
+    <button type="button" class="panel-toggle" aria-controls="exercise-panel"
+      [attr.aria-expanded]="panels().exercises" (click)="togglePanel('exercises')">
+      <lab-icon name="panel-left" /> {{ panels().exercises ? 'Ocultar ejercicios' : 'Mostrar ejercicios' }}
+    </button>
+    <button type="button" class="panel-toggle" aria-controls="schema-panel"
+      [attr.aria-expanded]="panels().schema" (click)="togglePanel('schema')">
+      <lab-icon name="panel-right" /> {{ panels().schema ? 'Ocultar esquema' : 'Mostrar esquema' }}
+    </button>
+  </div>
+
+  <div class="workspace" [class.with-exercises]="panels().exercises" [class.with-schema]="panels().schema">
+    <aside id="exercise-panel" class="card exercise-nav" aria-label="Navegación de ejercicios" [hidden]="!panels().exercises">
+      <div class="section-header nav-header">
+        <div class="section-title"><lab-icon name="list" /><h2>Ejercicios</h2></div>
+        <span class="count-pill">{{ exercises.length }}</span>
+      </div>
+      <nav class="blocks">
+        @for (group of blocks; track group.key) {
+          <div class="block" [class.block-open]="openBlock() === group.key">
+            <button type="button" class="block-button" (click)="openBlock.set(openBlock() === group.key ? '' : group.key)"
+              [attr.aria-expanded]="openBlock() === group.key" [attr.aria-controls]="'block-' + group.key">
+              <span class="block-letter">{{ group.key }}</span>
+              <span class="block-title">{{ group.title }}<small>{{ group.exercises.length }} ejercicios</small></span>
+              <lab-icon [name]="openBlock() === group.key ? 'down' : 'chevron'" />
+            </button>
+            <div class="exercise-list" [id]="'block-' + group.key" [hidden]="openBlock() !== group.key">
+              @for (exercise of group.exercises; track exercise.id) {
+                <button type="button" class="exercise-link" [class.current]="active().id === exercise.id"
+                  [attr.aria-current]="active().id === exercise.id ? 'step' : null" (click)="select(exercise)">
+                  <span class="exercise-num">{{ num(exercise.id) }}</span>
+                  <span>{{ exercise.title }}</span>
+                  @if (completed().includes(exercise.id)) { <lab-icon name="check" /> }
+                </button>
+              }
+            </div>
+          </div>
+        }
+      </nav>
+    </aside>
+
+    <div class="practice">
+      <section class="card exercise-card" aria-labelledby="exercise-title">
+        <div class="prompt">
+          <div class="prompt-top">
+            <span class="badge">EJERCICIO {{ num(active().id) }}</span>
+            <span class="prompt-block">Bloque {{ block().key }} <span>·</span> {{ block().title }}</span>
+          </div>
+          <h2 id="exercise-title">{{ active().title }}</h2>
+          <p>{{ active().prompt }}</p>
+        </div>
+
+        <div class="editor-wrap">
+          <div class="editor-bar"><span><lab-icon name="code" /> Tu consulta</span><span class="editor-filename">consulta.ts</span></div>
+          @if (!code().includes(assignment())) {
+            <div class="editor-assignment"><span>Asignación esperada</span><code>{{ assignment() }}</code></div>
+          }
+          <div class="editor-body">
+            <div #gutter class="gutter" aria-hidden="true">@for (line of lineNumbers(); track line) { <span>{{ line }}</span> }</div>
+            <div class="code-area">
+              <pre #highlight class="highlight" aria-hidden="true">@for (token of codeTokens(); track $index) {<span [class]="token.color">{{ token.text }}</span>}{{ '\n' }}</pre>
+              <textarea #editor aria-label="Tu consulta Prisma" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" maxlength="16000"
+                [value]="code()" (input)="updateCode(editor.value); syncEditor()" (scroll)="syncEditor()" (keydown)="keyEditor($event)"></textarea>
+            </div>
+          </div>
+          <div class="editor-footer">
+            <span><span class="language-dot"></span> Prisma Client <span class="editor-divider"></span> {{ referenceDraft() === null ? 'TypeScript' : 'Referencia temporal' }}</span>
+            <kbd>Ctrl ↵</kbd>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="primary-button" (click)="run()" [disabled]="busy()">
+            <lab-icon name="play" /> {{ busy() ? 'Ejecutando…' : 'Ejecutar consulta' }}
+          </button>
+          <button type="button" class="plain-button" (click)="toggleHint()" [attr.aria-expanded]="showHint()">
+            <lab-icon name="bulb" /> Pista
+          </button>
+          <button type="button" class="plain-button solution-button" (click)="toggleSolution()" [disabled]="solutionBusy()" [attr.aria-expanded]="solution() !== null">
+            <lab-icon name="lock" /> {{ solutionBusy() ? 'Comprobando…' : solution() !== null ? 'Ocultar solución' : 'Ver solución' }}
+          </button>
+        </div>
+        @if (showHint()) {
+          <p class="hint"><lab-icon name="bulb" /> {{ active().hint || block().hint }}</p>
+        }
+        @if (solution(); as reference) {
+          <section class="solution">
+            <div><strong>Solución de referencia</strong><button type="button" class="plain-button" (click)="loadSolution()"><lab-icon name="copy" /> Usar en el editor</button></div>
+            <pre>{{ reference }}</pre>
+          </section>
+        }
+        @if (referenceDraft() !== null || solution() !== null) {
+          <button type="button" class="plain-button lock-button" (click)="lockSolutions()"><lab-icon name="lock" /> Bloquear soluciones</button>
+        }
+        @if (solutionError() && !accessDialog.open) {
+          <p class="result-error" role="alert">{{ solutionError() }}</p>
+        }
+      </section>
+
+      <section class="card result-card" aria-labelledby="result-title" [attr.aria-busy]="busy()">
+        <div class="section-header result-header">
+          <div class="section-title"><lab-icon name="terminal" /><h2 id="result-title">Resultado</h2></div>
+          @if (result(); as output) {
+            <div class="result-meta">
+              <span>{{ output.ms }} ms</span>
+              <button type="button" class="small-button" (click)="toggleJson()">{{ jsonView() ? 'Tabla' : 'JSON' }}</button>
+            </div>
+          }
+        </div>
+        @if (error()) {
+          <pre class="result-error" role="alert">{{ error() }}</pre>
+        } @else if (result()) {
+          <div class="result-content" aria-live="polite">
+            @if (jsonView()) {
+              <pre class="result-json">{{ resultJson() }}</pre>
+            } @else {
+              @for (table of resultTables(); track $index) {
+                <div class="result-table">
+                  @if (table.name || table.list) {
+                    <div class="table-caption"><strong>{{ table.name }}</strong>@if (table.list) { <span>{{ table.rows.length }} filas</span> }</div>
+                  }
+                  @if (!table.rows.length) { <p class="no-rows">No se encontraron filas.</p> }
+                  @else { <ng-container *ngTemplateOutlet="dataGrid; context: { $implicit: table }" /> }
+                </div>
+              }
+            }
+          </div>
+        } @else {
+          <div class="result-empty" aria-live="polite">
+            <span><lab-icon name="table" /></span>
+            <strong>{{ busy() ? 'Ejecutando la consulta…' : 'Aún no hay resultados' }}</strong>
+            <p>{{ busy() ? 'Esperando la respuesta de PostgreSQL.' : 'Ejecuta tu consulta para ver el resultado aquí.' }}</p>
+          </div>
+        }
+      </section>
+
+      <div class="step-nav" aria-label="Navegación secuencial">
+        <button type="button" class="plain-button" (click)="step(-1)" [disabled]="active().id === 1"><lab-icon name="left" /> Anterior</button>
+        <span>{{ active().id }} de {{ exercises.length }}</span>
+        <button type="button" class="next-button" (click)="step(1)" [disabled]="active().id === exercises.length">Siguiente <lab-icon name="right" /></button>
+      </div>
+    </div>
+
+    <aside id="schema-panel" class="card schema-card" aria-labelledby="schema-title" [hidden]="!panels().schema">
+      <div class="section-header schema-header">
+        <div class="section-title"><lab-icon name="database" /><h2 id="schema-title">Esquema de datos</h2></div>
+        <span class="schema-engine">PostgreSQL</span>
+      </div>
+      <div class="schema-body">
+        <p class="schema-intro">Base de datos <code>empleados</code></p>
+        @for (entity of schema; track entity.table) {
+          <section class="entity" [attr.aria-label]="'Tabla ' + entity.table">
+            <div class="entity-title"><lab-icon name="table" /><strong>{{ entity.table }}</strong></div>
+            @for (field of entity.fields; track field.name) {
+              <div class="field">
+                <span class="field-name">{{ field.name }}@if (field.optional) {<span class="optional" title="Admite NULL">?</span>}</span>
+                <span class="field-type">{{ field.type }}</span>
+                @if (field.tag) { <span class="field-tag" [class.fk]="field.tag === 'FK'" [class.muted-tag]="field.tag === 'NULL'">{{ field.tag }}</span> }
+              </div>
+            }
+          </section>
+        }
+        <div class="relationship">
+          <lab-icon name="connect" />
+          <div><strong>Relación opcional</strong><p>Un departamento puede tener varios empleados. Un empleado puede no tener departamento.</p></div>
+        </div>
+        <div class="schema-actions">
+          <button type="button" class="plain-button" (click)="togglePrisma()" [attr.aria-expanded]="showPrisma()"><lab-icon name="code" /> {{ showPrisma() ? 'Ocultar modelo Prisma' : 'Ver modelo Prisma' }} <lab-icon [name]="showPrisma() ? 'down' : 'chevron'" /></button>
+          @if (showPrisma()) { <pre class="schema-source">{{ prismaSchema }}</pre> }
+          <button type="button" class="plain-button" (click)="showData()"><lab-icon name="table" /> Ver datos de prueba <lab-icon name="chevron" /></button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<footer class="footer"><span><span class="footer-dot"></span> Prisma Lab · Gestión de empleados</span><span>Prisma ORM <b>·</b> PostgreSQL <b>·</b> Angular</span></footer>
+
+<dialog #accessDialog class="data-dialog access-dialog" aria-labelledby="access-title" (close)="accessInput.value = ''; cancelSolutionRequest(); solutionError.set('')">
+  <div class="section-header">
+    <div class="section-title"><lab-icon name="lock" /><h2 id="access-title">Acceso a la solución</h2></div>
+    <button type="button" class="small-button" (click)="accessDialog.close()" aria-label="Cerrar"><lab-icon name="close" /></button>
+  </div>
+  <form class="access-form" (submit)="submitSolutionCode($event, accessInput.value)">
+    <p>Introduce el código facilitado por el responsable del laboratorio.</p>
+    <label for="access-code">Código de acceso</label>
+    <input #accessInput id="access-code" type="password" maxlength="128" autocomplete="off" required autofocus aria-describedby="access-description">
+    <div id="access-description" aria-live="polite">
+      @if (solutionError()) { <p class="access-error">{{ solutionError() }}</p> }
+    </div>
+    <div class="access-actions">
+      <button type="button" class="plain-button" (click)="accessDialog.close()">Cancelar</button>
+      <button type="submit" class="primary-button" [disabled]="solutionBusy()"><lab-icon name="lock" /> {{ solutionBusy() ? 'Comprobando…' : 'Desbloquear' }}</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog #dataDialog aria-labelledby="data-title" class="data-dialog">
+  <div class="section-header">
+    <div class="section-title"><lab-icon name="database" /><h2 id="data-title">Datos de prueba</h2></div>
+    <button type="button" class="small-button" (click)="dataDialog.close()" aria-label="Cerrar"><lab-icon name="close" /></button>
+  </div>
+  <div class="data-content">
+    <div class="data-tabs">
+      <button type="button" class="small-button" [class.selected]="dataTab() === 'departamento'" (click)="showData('departamento')">Departamentos ({{ totals().departamentos }})</button>
+      <button type="button" class="small-button" [class.selected]="dataTab() === 'empleado'" (click)="showData('empleado')">Empleados ({{ totals().empleados }})</button>
+    </div>
+    @if (dataError()) { <p class="result-error" role="alert">{{ dataError() }}</p> }
+    @else if (dataTable(); as table) { <ng-container *ngTemplateOutlet="dataGrid; context: { $implicit: table }" /> }
+    @else { <p class="no-rows" aria-live="polite">Cargando datos…</p> }
+  </div>
+</dialog>
+
+<ng-template #dataGrid let-table>
+  <div class="table-scroll" tabindex="0" aria-label="Tabla de datos">
+    <table>
+      <thead><tr>@for (column of table.columns; track column) { <th scope="col">{{ column }}</th> }</tr></thead>
+      <tbody>
+        @for (row of table.rows; track $index) {
+          <tr>@for (value of row; track $index) { <td [class.cell-null]="value === null">{{ cell(value) }}</td> }</tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</ng-template>

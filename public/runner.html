@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Intérprete aislado</title>
+</head>
+<body>
+<script>
+  function workerMain() {
+    const send = self.postMessage.bind(self);
+    const pending = new Map();
+    const methods = ['findMany', 'findFirst', 'findUnique', 'count', 'aggregate', 'groupBy'];
+    const output = [];
+    let id = 0;
+    const models = {
+      empleado: ['id', 'nif', 'nombre', 'apellido1', 'apellido2', 'idDepartamento'],
+      departamento: ['id', 'nombre', 'presupuesto', 'gastos'],
+    };
+    const prisma = Object.fromEntries(Object.entries(models).map(([model, fields]) => [
+      model, {
+        fields: Object.fromEntries(fields.map((field) => [field, { $campoPrisma: [model, field] }])),
+        ...Object.fromEntries(methods.map((method) => [method, (args) => new Promise((resolve, reject) => {
+          if (id >= 20) { reject(new Error('Se permiten hasta 20 lecturas por ejercicio.')); return; }
+          const requestId = ++id;
+          send({ kind: 'query', requestId, model, method, args });
+          pending.set(requestId, { resolve, reject });
+        })])),
+      },
+    ]));
+    const log = (...values) => output.push(values.length === 1 ? values[0] : values);
+    const outputConsole = { log, table: log };
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+
+    self.onmessage = async ({ data }) => {
+      if (data.kind === 'reply') {
+        const request = pending.get(data.requestId);
+        if (!request) return;
+        pending.delete(data.requestId);
+        if (data.error) request.reject(new Error(data.error));
+        else request.resolve(data.data);
+        return;
+      }
+      if (data.kind !== 'run') return;
+      try {
+        const code = data.code.trim();
+        let run;
+        try {
+          run = new AsyncFunction('prisma', 'console', `return (${code.replace(/;\s*$/, '')}\n);`);
+        } catch {
+          run = new AsyncFunction('prisma', 'console', code);
+        }
+        const value = await run(prisma, outputConsole);
+        if (value === undefined && !output.length) throw new Error('Devuelve el resultado con return o muéstralo con console.table().');
+        const result = JSON.stringify(value === undefined ? (output.length === 1 ? output[0] : output) : value);
+        if (result === undefined) throw new Error('Devuelve datos que se puedan visualizar.');
+        if (result.length > 200000) throw new Error('El resultado es demasiado grande para visualizarlo.');
+        send({ kind: 'result', value: result });
+      } catch (error) {
+        send({ kind: 'error', error: String(error?.message ?? error).slice(0, 2000) });
+      }
+    };
+  }
+
+  function connect({ source, data, ports }) {
+    if (source !== parent || data !== 'prisma-runner' || ports.length !== 1) return;
+    removeEventListener('message', connect);
+    const [port] = ports;
+    port.onmessage = ({ data: request }) => {
+      if (request.kind !== 'run') return;
+      const url = URL.createObjectURL(new Blob([`(${workerMain})();`], { type: 'text/javascript' }));
+      let worker;
+      try {
+        worker = new Worker(url);
+      } catch {
+        URL.revokeObjectURL(url);
+        port.postMessage({ kind: 'error', error: 'El navegador bloqueó el proceso aislado. Abre Prisma Lab en una pestaña independiente.' });
+        return;
+      }
+      const stop = () => {
+        clearTimeout(timeout);
+        worker.terminate();
+        URL.revokeObjectURL(url);
+      };
+      const timeout = setTimeout(() => {
+        stop();
+        port.postMessage({ kind: 'error', error: 'La consulta ha superado el tiempo máximo.' });
+      }, 7000);
+      port.onmessage = ({ data }) => { if (data.kind === 'reply') worker.postMessage(data); };
+      worker.onmessage = ({ data }) => {
+        if (!['query', 'result', 'error'].includes(data?.kind)) return;
+        port.postMessage(data);
+        if (data.kind !== 'query') stop();
+      };
+      worker.onerror = () => {
+        stop();
+        port.postMessage({ kind: 'error', error: 'No se pudo ejecutar el código en el navegador.' });
+      };
+      worker.postMessage(request);
+    };
+    port.postMessage({ kind: 'ready' });
+  }
+  addEventListener('message', connect);
+  parent.postMessage('prisma-runner:available', '*');
+</script>
+</body>
+</html>
