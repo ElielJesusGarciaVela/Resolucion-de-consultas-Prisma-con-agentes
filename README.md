@@ -1,3 +1,6 @@
+# La actividad se encuentra realizada en el archivo [plantilla-entrega.md](plantilla-entrega.md).
+
+
 # Prisma Lab · Gestión de empleados
 
 Aplicación Angular en español basada en [Actividad Prisma Gestion Empleados.pdf](Actividad%20Prisma%20Gestion%20Empleados.pdf). Incluye los 57 ejercicios del documento en sus cinco bloques (A–E), el esquema de PostgreSQL, el modelo Prisma y los datos ficticios del anexo.
